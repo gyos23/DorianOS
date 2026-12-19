@@ -8,7 +8,7 @@ A personal operating system dashboard — a single-page React app that ties toge
 
 **Cash Flow** — A 30/60/90-day calendar showing projected income and expenses from Lunch Money recurring items, with a running balance and monthly budget tracker. Items are draggable between dates. Debt payoff budget feeds in automatically from the Payoff tab.
 
-**Tasks** — Pulls live tasks from OmniFocus via a local bridge server. Supports list and calendar views, per-project filters, and drag-to-reschedule with one-click sync back to OmniFocus. Falls back to an AppleScript clipboard copy when the bridge is offline.
+**Tasks** — Pulls live tasks from your Obsidian vault (Tasks plugin format) or OmniFocus via a local bridge server. Supports list and calendar views, per-project filters, and drag-to-reschedule with one-click sync back to OmniFocus. Falls back to an AppleScript clipboard copy when the bridge is offline.
 
 **Insights** — Analyzes your recent Claude AI conversation history to surface themes, life pillars, patterns, and the questions you're most actively wrestling with. Powered by Claude Haiku via the local bridge.
 
@@ -70,9 +70,19 @@ It listens at `http://localhost:3130`, auto-starts `of-bridge.js` as soon as it 
 
 **Turning autostart back off:** click the **🟢 Auto-start ON** pill in the Tasks tab, or run `launchctl unload -w ~/Library/LaunchAgents/com.dorianos.bridge-supervisor.plist`. Either stops the supervisor immediately and it won't relaunch at your next login — re-run `./setup-mac-autostart.sh` whenever you want it back.
 
+### Task source: Obsidian or OmniFocus
+
+Set `OBSIDIAN_VAULT` to your vault folder and the bridge reads tasks from it instead of OmniFocus. `./setup-mac-autostart.sh` fills this in for you when it finds the iCloud vault.
+
+- Projects are the notes under `Tasks/` (the note's `# Heading` is the project name). New tasks with no project go to `Tasks/Inbox.md`.
+- Tasks use the Obsidian Tasks plugin format: `📅` due, `⏳` scheduled, `✅` done, `🔺⏫🔼🔽` priority, `#PA-Top` = flagged, `(30m)` = estimate, `⏰HH:MM` = time.
+- The Daily Load Planner writes time blocks as `⏳` today plus `⏰` start time. It never changes the due date.
+- Recurring (`🔁`) tasks have to be ticked in Obsidian so the Tasks plugin creates the next one.
+
 ## Dev
 
 ```bash
 npm install
 npm run dev
+npm test        # unit tests (Vitest)
 ```
