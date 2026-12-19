@@ -540,7 +540,8 @@ export default function TodayTab({
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {todaysPlan.blocks.map((b) => {
-              const done = ofTasks.length > 0 && !ofTasks.some((task) => task.id === b.id);
+              // Completed tasks drop out of the open-task list; only trust that while the bridge is up.
+              const done = bridgeStatus === "online" && !ofTasks.some((task) => task.id === b.id);
               return (
                 <div key={b.id} style={{ display: "flex", gap: 10, fontSize: 12, color: done ? t.textDim : t.text }}>
                   <span style={{ fontVariantNumeric: "tabular-nums", minWidth: 92, color: t.textDim }}>

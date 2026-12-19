@@ -148,7 +148,13 @@ tell application "OmniFocus"
             set tEst to (estimated minutes of t) as string
           end if
         end try
-        set output to output & (id of t) & "|" & (name of t) & "|📥 Inbox|" & tDue & "|" & (flagged of t as string) & "||" & tEst & linefeed
+        set tPlan to ""
+        try
+          if planned date of t is not missing value then
+            set tPlan to (planned date of t) as string
+          end if
+        end try
+        set output to output & (id of t) & "|" & (name of t) & "|📥 Inbox|" & tDue & "|" & (flagged of t as string) & "||" & tEst & "|" & tPlan & linefeed
       end if
     end repeat
 
@@ -176,7 +182,13 @@ tell application "OmniFocus"
               set tEst to (estimated minutes of t) as string
             end if
           end try
-          set output to output & (id of t) & "|" & (name of t) & "|" & pName & "|" & tDue & "|" & (flagged of t as string) & "|" & tTags & "|" & tEst & linefeed
+          set tPlan to ""
+          try
+            if planned date of t is not missing value then
+              set tPlan to (planned date of t) as string
+            end if
+          end try
+          set output to output & (id of t) & "|" & (name of t) & "|" & pName & "|" & tDue & "|" & (flagged of t as string) & "|" & tTags & "|" & tEst & "|" & tPlan & linefeed
         end if
       end repeat
     end repeat
@@ -218,6 +230,8 @@ end tell`;
             flagged: parts[4]?.trim() === "true",
             tags:    rawTags,
             estimatedMinutes: (!isNaN(estMin) && estMin > 0) ? estMin : null,
+            // Planned date (OmniFocus 4.7+), where the Daily Load Planner puts time blocks.
+            scheduledDate: parseASDate(parts[7]) || null,
           };
         })
         .filter(t => t.id && t.name);

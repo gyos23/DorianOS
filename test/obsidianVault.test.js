@@ -111,6 +111,25 @@ describe("vault files", () => {
     expect(fs.readFileSync(path.join(dir, "Tasks/Inbox.md"), "utf8")).toContain("- [ ] Random thought 📅 2026-12-21");
   });
 
+  it("edits the right task after lines shift, and refuses when it can't tell", () => {
+    const file = path.join(dir, "Tasks/Inbox.md");
+    const { tasks } = vault.readVault(dir);
+    const idea = tasks.find((t) => t.name === "Loose idea");
+    // A new line lands above the task after the list was read.
+    fs.writeFileSync(file, "# Inbox\n- [ ] Something new\n- [ ] Loose idea\n");
+    vault.updateTasks(dir, [{ id: idea.id, complete: true }], "2026-12-19");
+    expect(fs.readFileSync(file, "utf8")).toBe("# Inbox\n- [ ] Something new\n- [x] Loose idea ✅ 2026-12-19\n");
+    // An old-style id with no name hash is refused instead of guessing.
+    expect(() => vault.updateTasks(dir, [{ id: "Tasks/Inbox.md#L2", complete: true }])).toThrow(/not found/);
+  });
+
+  it("matches block ids exactly, not by prefix", () => {
+    const file = path.join(dir, "Tasks/Inbox.md");
+    fs.writeFileSync(file, "# Inbox\n- [ ] Long one ^cf-ab12\n- [ ] Short one ^cf-ab\n");
+    vault.updateTasks(dir, [{ id: "Tasks/Inbox.md#^cf-ab", newDate: "2026-12-20" }]);
+    expect(fs.readFileSync(file, "utf8")).toBe("# Inbox\n- [ ] Long one ^cf-ab12\n- [ ] Short one 📅 2026-12-20 ^cf-ab\n");
+  });
+
   it("will not write outside the vault", () => {
     expect(() => vault.updateTasks(dir, [{ id: "../evil.md#L1", newDate: "2026-12-20" }])).toThrow(/outside the vault/);
   });

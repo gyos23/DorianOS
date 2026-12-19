@@ -15,6 +15,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const TASKS_DIR = "Tasks";
 const INBOX_NOTE = "Tasks/Inbox.md";
@@ -120,7 +121,7 @@ function parseNote(content, relPath) {
     tasks.push({
       ...t,
       line: i + 1,
-      id: taskId(relPath, t.blockId, i + 1),
+      id: taskId(relPath, t.blockId, i + 1, t.name),
       project: relPath === INBOX_NOTE ? "📥 Inbox" : projectName,
       path: relPath,
     });
@@ -138,8 +139,14 @@ function parseNote(content, relPath) {
   };
 }
 
-function taskId(relPath, blockId, lineNo) {
-  return blockId ? `${relPath}#^${blockId}` : `${relPath}#L${lineNo}`;
+// Tasks without a ^block-id are referenced by line number plus a short hash of
+// the task's name, so an edit that shifts lines can't hit a different task.
+function nameHash(name) {
+  return crypto.createHash("sha1").update(name || "").digest("hex").slice(0, 8);
+}
+
+function taskId(relPath, blockId, lineNo, name) {
+  return blockId ? `${relPath}#^${blockId}` : `${relPath}#L${lineNo}:${nameHash(name)}`;
 }
 
 function splitTaskId(id) {
@@ -148,7 +155,8 @@ function splitTaskId(id) {
   const relPath = id.slice(0, i);
   const ref = id.slice(i + 1);
   if (ref.startsWith("^")) return { relPath, blockId: ref.slice(1) };
-  if (ref.startsWith("L")) return { relPath, lineNo: parseInt(ref.slice(1), 10) };
+  const lm = ref.match(/^L(\d+)(?::([0-9a-f]{8}))?$/);
+  if (lm) return { relPath, lineNo: parseInt(lm[1], 10), hash: lm[2] || null };
   return null;
 }
 
@@ -223,19 +231,20 @@ function applyChange(line, change, today) {
 /** Find the line index (0-based) of a task in a note, by block id, line number or name. */
 function locateTask(lines, ref, name) {
   if (ref.blockId) {
-    const i = lines.findIndex((l) => TASK_RE.test(l) && l.includes(`^${ref.blockId}`));
-    if (i >= 0) return i;
+    const tail = new RegExp(`\\s\\^${ref.blockId.replace(/[^\w-]/g, "")}\\s*$`);
+    return lines.findIndex((l) => TASK_RE.test(l) && tail.test(l));
   }
-  if (ref.lineNo) {
-    const i = ref.lineNo - 1;
+  const expected = ref.hash || (name ? nameHash(name) : null);
+  // Without a name or hash we can't tell whether the line still holds the same task.
+  if (!expected) return -1;
+  const matches = (i) => {
     const t = lines[i] !== undefined ? parseTaskLine(lines[i]) : null;
-    if (t && (!name || t.name === name)) return i;
-  }
-  if (name) {
-    const i = lines.findIndex((l) => parseTaskLine(l)?.name === name);
-    if (i >= 0) return i;
-  }
-  return -1;
+    return !!t && nameHash(t.name) === expected;
+  };
+  if (ref.lineNo && matches(ref.lineNo - 1)) return ref.lineNo - 1;
+  // The note changed since the task list was read: fall back to the name, but only if it's unambiguous.
+  const hits = lines.map((_, i) => i).filter(matches);
+  return hits.length === 1 ? hits[0] : -1;
 }
 
 function formatNewTask({ name, dueDate, flagged }) {
@@ -375,7 +384,7 @@ function createTask(vaultDir, { name, dueDate, flagged, project }, matchProject 
   const lineNo = newContent.split(/\r?\n/).length - 1;
   const { project: proj } = parseNote(newContent, relPath);
   return {
-    id: taskId(relPath, null, lineNo),
+    id: taskId(relPath, null, lineNo, name.trim()),
     name: name.trim(),
     project: relPath === INBOX_NOTE ? "📥 Inbox" : proj.name,
     dueDate: dueDate || null,
