@@ -116,6 +116,18 @@ describe("buildWeeklySnapshot", () => {
     expect(past.done.map((x) => x.name)).toEqual(["Old win"]);
     expect(past.overdueCount).toBe(0);
   });
+
+  it("works out stalled projects as of a past week, not from today's status", () => {
+    const hist = [
+      task({ name: "Plan", path: "P.md", pillar: "finance", done: true, doneDate: "2026-11-01" }),
+      task({ name: "Next", path: "P.md", pillar: "finance", done: true, doneDate: "2026-12-10" }),
+      task({ name: "Later", path: "P.md", pillar: "finance" }),
+    ];
+    const proj = [{ id: "P.md", path: "P.md", name: "P", pillar: "finance", status: "active", isStale: false }];
+    const fin = (ws) => buildWeeklySnapshot({ tasks: hist, projects: proj, weekStart: ws, today }).pillars.find((p) => p.id === "finance");
+    expect(fin("2026-11-22").stalledProjects.map((p) => [p.name, p.daysSinceActivity])).toEqual([["P", 27]]);
+    expect(fin(weekStart).stalledProjects).toEqual([]);
+  });
 });
 
 describe("habits and someday items", () => {

@@ -9,6 +9,7 @@
 export const PILLAR_ORDER = ["fortitude", "family", "finance", "forward", "freedom"];
 const STALE_DAYS = 7;
 const AVG_WEEKS = 4;
+const PROJECT_STALE_DAYS = 14;
 
 // ─── Date helpers (local YYYY-MM-DD keys, no timezone drift) ─────────────────
 
@@ -117,7 +118,7 @@ export function buildWeeklySnapshot({ tasks = [], projects = [], priorities = []
       lastDone,
       daysSinceDone: lastDone ? daysBetween(lastDone, asOf) : null,
       nextTask: openHere.find((t) => !t.recurring && !t.habit) || null,
-      stalledProjects: projects.filter((p) => (p.pillar || "other") === id && p.status === "active" && (p.isStale || p.stale)),
+      stalledProjects: stalledAsOf(projects, tasks, asOf, isCurrent).filter((p) => (p.pillar || "other") === id),
       priorities: priorities.filter((p) => p.pillar === id && p.status !== "dropped"),
       doneTasks: doneHere,
     };
@@ -141,6 +142,26 @@ export function buildWeeklySnapshot({ tasks = [], projects = [], priorities = []
     pillars,
     focus,
   };
+}
+
+/**
+ * Active projects that had stalled by `asOf`. For the current week, trust the
+ * bridge's live isStale (it also sees note edits). For a past week, rebuild it
+ * from task history: open work then, and no task finished in the 14 days before.
+ */
+function stalledAsOf(projects, tasks, asOf, isCurrent) {
+  const active = projects.filter((p) => p.status === "active");
+  if (isCurrent) return active.filter((p) => p.isStale || p.stale);
+  return active
+    .map((p) => {
+      const mine = tasks.filter((t) => t.path === p.path && !t.isParent);
+      if (!mine.some((t) => openAsOf(t, asOf))) return null;
+      const doneDates = mine.filter((t) => t.done && t.doneDate && t.doneDate <= asOf).map((t) => t.doneDate).sort();
+      if (!doneDates.length) return null; // no history to judge from
+      const daysSinceActivity = daysBetween(doneDates[doneDates.length - 1], asOf);
+      return daysSinceActivity >= PROJECT_STALE_DAYS ? { ...p, isStale: true, daysSinceActivity } : null;
+    })
+    .filter(Boolean);
 }
 
 /** Up to three plain-language suggestions for next week, most important first. */
