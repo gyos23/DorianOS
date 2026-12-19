@@ -19,6 +19,7 @@ export function DailyLoadPlannerModal({
   ofTasks = [],
   bridgeStatus,
   onBatchSyncTasks,
+  onSavePlan,
   t,
 }) {
   const todayKey = dateKey(new Date());
@@ -28,9 +29,9 @@ export function DailyLoadPlannerModal({
     return ofTasks.filter((t) => t.dueDate && t.dueDate < todayKey);
   }, [ofTasks, todayKey]);
 
-  // Detect Today tasks (due date === today, or no date/flagged)
+  // Detect Today tasks (due today, or scheduled ⏳ for today in Obsidian)
   const scheduledTodayTasks = useMemo(() => {
-    return ofTasks.filter((t) => t.dueDate === todayKey);
+    return ofTasks.filter((t) => t.dueDate === todayKey || t.scheduledDate === todayKey);
   }, [ofTasks, todayKey]);
 
   // Work configuration state
@@ -155,22 +156,34 @@ export function DailyLoadPlannerModal({
       }
     });
 
-    // 4. Scheduled tasks for today: set due date to today with time slot!
+    // 4. Time blocks for today: schedule (⏳) for today at the block's start time.
+    // The due date is left alone so a time block never turns into a fake deadline.
     scheduledTasks.forEach((st) => {
-      const timeIso = `${todayKey}T${st.startTime}`;
-      changes.push({
+      const existing = changes.find((c) => c.id === st.task.id);
+      const block = { scheduledDate: todayKey, time: st.startTime, estimatedMinutes: st.duration };
+      if (existing) Object.assign(existing, block);
+      else changes.push({ id: st.task.id, name: st.task.name, ...block });
+    });
+
+    // Keep the plan in DorianOS whether or not the sync below succeeds.
+    onSavePlan?.({
+      date: todayKey,
+      savedAt: new Date().toISOString(),
+      blocks: scheduledTasks.map((st) => ({
         id: st.task.id,
         name: st.task.name,
-        newDate: timeIso,
-        estimatedMinutes: st.duration,
-      });
+        start: st.startTime,
+        end: st.endTime,
+        duration: st.duration,
+      })),
+      overflow: overflowTasks.length,
     });
 
     if (onBatchSyncTasks && changes.length > 0) {
       try {
         const res = await onBatchSyncTasks(changes);
         if (res.success) {
-          setSyncStatusMsg(`✓ Synced ${changes.length} tasks with OmniFocus successfully!`);
+          setSyncStatusMsg(`✓ Plan saved. Synced ${changes.length} tasks to your task app.`);
           setTimeout(() => {
             onClose();
           }, 1200);

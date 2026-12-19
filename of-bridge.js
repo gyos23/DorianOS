@@ -53,6 +53,11 @@ function buildScript(changes) {
     } else if (c.newDate === null) {
       lines.push(`  set due date of (${lookup}) to missing value`);
     }
+    if (c.scheduledDate) {
+      // Planned date needs OmniFocus 4.7+; time blocks must not overwrite the due date.
+      const when = c.time ? `${c.scheduledDate}T${c.time}` : c.scheduledDate;
+      lines.push(`  set planned date of (${lookup}) to date "${toAppleScriptDate(when)}"`);
+    }
     if (c.estimatedMinutes !== undefined) {
       if (c.estimatedMinutes === null) {
         lines.push(`  set estimated minutes of (${lookup}) to missing value`);

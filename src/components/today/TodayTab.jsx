@@ -6,6 +6,7 @@ import { TodayFocusMatrix } from "./TodayFocusMatrix.jsx";
 import { RunwayRadar } from "./RunwayRadar.jsx";
 import { DailyLoadPlannerModal } from "./DailyLoadPlannerModal.jsx";
 import { matchProjectNames } from "../../utils/projectMatcher.js";
+import { usePersistentState } from "../../hooks/usePersistentState.js";
 
 export default function TodayTab({
   ofTasks = [],
@@ -38,6 +39,9 @@ export default function TodayTab({
   t,
 }) {
   const [isLoadPlannerOpen, setIsLoadPlannerOpen] = useState(false);
+  // The last plan from the Daily Load Planner: { date, blocks: [{ id, name, start, end, duration }], overflow }
+  const [savedPlan, setSavedPlan] = usePersistentState("dailyLoadPlan", null);
+  const todaysPlan = savedPlan && savedPlan.date === dateKey(new Date()) ? savedPlan : null;
   const now = new Date();
   const dateFormatted = now.toLocaleDateString("en-US", {
     weekday: "long",
@@ -512,6 +516,44 @@ export default function TodayTab({
         </div>
       )}
 
+      {todaysPlan && todaysPlan.blocks.length > 0 && (
+        <div
+          style={{
+            background: t.surface,
+            border: `1px solid ${t.border}`,
+            borderRadius: 12,
+            padding: "12px 16px",
+            marginBottom: 20,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <div style={{ fontSize: 10, color: t.textDim, textTransform: "uppercase", letterSpacing: ".08em", fontWeight: 600 }}>
+              Today's Plan · {todaysPlan.blocks.length} blocks
+              {todaysPlan.overflow > 0 ? ` · ${todaysPlan.overflow} didn't fit` : ""}
+            </div>
+            <button
+              onClick={() => setIsLoadPlannerOpen(true)}
+              style={{ background: "none", border: "none", cursor: "pointer", padding: 0, fontSize: 11, fontWeight: 700, color: t.accent }}
+            >
+              Re-plan →
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {todaysPlan.blocks.map((b) => {
+              const done = ofTasks.length > 0 && !ofTasks.some((task) => task.id === b.id);
+              return (
+                <div key={b.id} style={{ display: "flex", gap: 10, fontSize: 12, color: done ? t.textDim : t.text }}>
+                  <span style={{ fontVariantNumeric: "tabular-nums", minWidth: 92, color: t.textDim }}>
+                    {b.start}–{b.end}
+                  </span>
+                  <span style={{ textDecoration: done ? "line-through" : "none" }}>{b.name}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Main Command Center Grid: 2 Columns */}
       <div
         style={{
@@ -661,6 +703,7 @@ export default function TodayTab({
         ofTasks={ofTasks}
         bridgeStatus={bridgeStatus}
         onBatchSyncTasks={onBatchSyncTasks}
+        onSavePlan={setSavedPlan}
         t={t}
       />
     </div>

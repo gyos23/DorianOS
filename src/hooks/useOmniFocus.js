@@ -223,6 +223,12 @@ export function useOmniFocus(bridgeStatus) {
           if ("estimatedMinutes" in change) {
             updated.estimatedMinutes = change.estimatedMinutes;
           }
+          if ("scheduledDate" in change) {
+            updated.scheduledDate = change.scheduledDate;
+          }
+          if ("time" in change) {
+            updated.time = change.time;
+          }
           return updated;
         })
       );
