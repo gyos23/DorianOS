@@ -36,6 +36,27 @@ export const RESCHEDULE_OFFSETS = [
   { value: 7, label: "Next week (+7d)" },
 ];
 
+const EMOJI_PRIORITY = { highest: 1, high: 2, medium: 3, low: 4, lowest: 4 };
+const LETTER_PRIORITY = { a: 1, b: 2, c: 3, d: 4 };
+const WORD_PRIORITY = { top: 1, high: 2, normal: 3, nrm: 3, low: 4 };
+
+/**
+ * Priority level from one tag, or null when the tag isn't a priority tag.
+ * Accepts "PA-Top" / "PB-High" / "PC-Normal" / "PD-Low", "P1".."P4" on their own,
+ * and "P: High" style tags. Pillar tags such as "P1-Fortitude" or "P4-Forward"
+ * are not priorities and return null.
+ */
+export function tagPriority(tag) {
+  const tn = (tag || "").toLowerCase().trim();
+  let m = tn.match(/^p([a-d])(?:[-_ ]|$)/);
+  if (m) return LETTER_PRIORITY[m[1]];
+  m = tn.match(/^p([1-4])$/);
+  if (m) return Number(m[1]);
+  m = tn.match(/^p(?:riority)?\s*[:\-_ ]?\s*(top|high|normal|nrm|low)$/);
+  if (m) return WORD_PRIORITY[m[1]];
+  return null;
+}
+
 /**
  * Extract priority score from task tags or status:
  * 1 = Top, 2 = High, 3 = Normal, 4 = Low.
@@ -50,23 +71,16 @@ export function getTaskPriority(task, customOverride = null) {
   let basePriority = 3; // Default Normal
 
   for (const tag of tags) {
-    const tn = (tag || "").toLowerCase();
-    if (tn.startsWith("p") && (tn.includes("top") || tn.includes("1"))) {
-      basePriority = 1;
+    const level = tagPriority(tag);
+    if (level !== null) {
+      basePriority = level;
       break;
     }
-    if (tn.startsWith("p") && (tn.includes("high") || tn.includes("2"))) {
-      basePriority = 2;
-      break;
-    }
-    if (tn.startsWith("p") && (tn.includes("normal") || tn.includes("nrm") || tn.includes("3"))) {
-      basePriority = 3;
-      break;
-    }
-    if (tn.startsWith("p") && (tn.includes("low") || tn.includes("4"))) {
-      basePriority = 4;
-      break;
-    }
+  }
+
+  // Obsidian Tasks plugin priority emoji (🔺 ⏫ 🔼 🔽 ⏬), when no priority tag set one
+  if (basePriority === 3 && task.priority && EMOJI_PRIORITY[task.priority] !== undefined) {
+    basePriority = EMOJI_PRIORITY[task.priority];
   }
 
   // Also check task name tags like #p1, #top, etc.
@@ -110,6 +124,9 @@ export function getTaskDuration(task, customOverride = null) {
     if (tn === "T1. Low" || tn === "T1") return 15;
     if (tn === "T2. Manageable" || tn === "T2") return 30;
     if (tn === "T3. High" || tn === "T3") return 60;
+    // Obsidian-style tags: "T1-Low", "T2-Manageable", "T3-High"
+    const tierMatch = tn.match(/^T([123])[-_ ]/i);
+    if (tierMatch) return { 1: 15, 2: 30, 3: 60 }[tierMatch[1]];
 
     // Check custom time tags like "15m", "30m", "45m", "1h", "2h"
     const mMatch = tn.match(/^(\d+)\s*(?:m|min|mins)$/i);

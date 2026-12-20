@@ -11,6 +11,11 @@
 const http = require("http");
 const { exec } = require("child_process");
 const { isAllowedOrigin } = require("./bridge-cors.js");
+const vault = require("./obsidian-vault.js");
+
+// Set OBSIDIAN_VAULT to the vault folder to read tasks from Obsidian instead of OmniFocus.
+const OBSIDIAN_VAULT = process.env.OBSIDIAN_VAULT || "";
+const TASK_SOURCE = OBSIDIAN_VAULT ? "obsidian" : "omnifocus";
 
 const PORT = 3131;
 // Claude sometimes wraps JSON replies in a ```json fence despite instructions not to.
@@ -47,6 +52,11 @@ function buildScript(changes) {
       lines.push(`  set due date of (${lookup}) to date "${dateStr}"`);
     } else if (c.newDate === null) {
       lines.push(`  set due date of (${lookup}) to missing value`);
+    }
+    if (c.scheduledDate) {
+      // Planned date needs OmniFocus 4.7+; time blocks must not overwrite the due date.
+      const when = c.time ? `${c.scheduledDate}T${c.time}` : c.scheduledDate;
+      lines.push(`  set planned date of (${lookup}) to date "${toAppleScriptDate(when)}"`);
     }
     if (c.estimatedMinutes !== undefined) {
       if (c.estimatedMinutes === null) {
@@ -110,9 +120,11 @@ const server = http.createServer(async (req, res) => {
   // Health check
   if (req.method === "GET" && req.url === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", version: "1.1.0" }));
+    res.end(JSON.stringify({ status: "ok", version: "1.2.0", taskSource: TASK_SOURCE }));
     return;
   }
+
+  if (TASK_SOURCE === "obsidian" && (await handleObsidianRoute(req, res))) return;
 
   // ── Live task fetch endpoint ──────────────────────────────────────────────
   if (req.method === "GET" && req.url === "/tasks") {
@@ -136,7 +148,13 @@ tell application "OmniFocus"
             set tEst to (estimated minutes of t) as string
           end if
         end try
-        set output to output & (id of t) & "|" & (name of t) & "|📥 Inbox|" & tDue & "|" & (flagged of t as string) & "||" & tEst & linefeed
+        set tPlan to ""
+        try
+          if planned date of t is not missing value then
+            set tPlan to (planned date of t) as string
+          end if
+        end try
+        set output to output & (id of t) & "|" & (name of t) & "|📥 Inbox|" & tDue & "|" & (flagged of t as string) & "||" & tEst & "|" & tPlan & linefeed
       end if
     end repeat
 
@@ -164,7 +182,13 @@ tell application "OmniFocus"
               set tEst to (estimated minutes of t) as string
             end if
           end try
-          set output to output & (id of t) & "|" & (name of t) & "|" & pName & "|" & tDue & "|" & (flagged of t as string) & "|" & tTags & "|" & tEst & linefeed
+          set tPlan to ""
+          try
+            if planned date of t is not missing value then
+              set tPlan to (planned date of t) as string
+            end if
+          end try
+          set output to output & (id of t) & "|" & (name of t) & "|" & pName & "|" & tDue & "|" & (flagged of t as string) & "|" & tTags & "|" & tEst & "|" & tPlan & linefeed
         end if
       end repeat
     end repeat
@@ -206,6 +230,8 @@ end tell`;
             flagged: parts[4]?.trim() === "true",
             tags:    rawTags,
             estimatedMinutes: (!isNaN(estMin) && estMin > 0) ? estMin : null,
+            // Planned date (OmniFocus 4.7+), where the Daily Load Planner puts time blocks.
+            scheduledDate: parseASDate(parts[7]) || null,
           };
         })
         .filter(t => t.id && t.name);
@@ -907,17 +933,98 @@ Return ONLY valid JSON. No conversational text or markdown code fences.`;
   res.writeHead(404); res.end("Not found");
 });
 
+// ─── Obsidian task routes ─────────────────────────────────────────────────────
+// Same request/response shapes as the OmniFocus routes, so the app doesn't care which is live.
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", chunk => body += chunk);
+    req.on("end", () => {
+      try { resolve(JSON.parse(body || "{}")); } catch (e) { reject(e); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(data));
+}
+
+async function handleObsidianRoute(req, res) {
+  const route = `${req.method} ${req.url}`;
+  const log = (msg) => console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
+  try {
+    switch (route) {
+      case "GET /tasks": {
+        const { tasks } = vault.readVault(OBSIDIAN_VAULT);
+        log(`✓ Returned ${tasks.length} open tasks from Obsidian`);
+        sendJson(res, 200, { success: true, tasks });
+        return true;
+      }
+      case "GET /projects": {
+        const { projects } = vault.readVault(OBSIDIAN_VAULT);
+        sendJson(res, 200, { success: true, projects });
+        return true;
+      }
+      case "POST /sync": {
+        const { changes } = await readJsonBody(req);
+        if (!Array.isArray(changes) || changes.length === 0) {
+          sendJson(res, 400, { error: "No changes provided" });
+          return true;
+        }
+        const synced = vault.updateTasks(OBSIDIAN_VAULT, changes);
+        log(`✓ Wrote ${synced} change(s) to Obsidian`);
+        sendJson(res, 200, { success: true, synced });
+        return true;
+      }
+      case "POST /tasks/complete": {
+        const { id, name } = await readJsonBody(req);
+        if (!id) { sendJson(res, 400, { error: "Task ID required" }); return true; }
+        vault.updateTasks(OBSIDIAN_VAULT, [{ id, name, complete: true }]);
+        log(`✓ Completed ${id}`);
+        sendJson(res, 200, { success: true, id });
+        return true;
+      }
+      case "POST /tasks/flag": {
+        const { id, name, flagged } = await readJsonBody(req);
+        if (!id) { sendJson(res, 400, { error: "Task ID required" }); return true; }
+        vault.updateTasks(OBSIDIAN_VAULT, [{ id, name, flagged: !!flagged }]);
+        sendJson(res, 200, { success: true, id, flagged: !!flagged });
+        return true;
+      }
+      case "POST /tasks/create": {
+        const body = await readJsonBody(req);
+        if (!body.name || !body.name.trim()) { sendJson(res, 400, { error: "Task name required" }); return true; }
+        const task = vault.createTask(OBSIDIAN_VAULT, body);
+        log(`✓ Created "${task.name}" in ${task.project}`);
+        sendJson(res, 200, { success: true, task });
+        return true;
+      }
+      case "POST /projects/note":
+        sendJson(res, 501, { error: "Project notes live in Obsidian now: edit the note there." });
+        return true;
+      default:
+        return false;
+    }
+  } catch (err) {
+    console.error(`[${new Date().toLocaleTimeString()}] ✗ ${route} failed:`, err.message);
+    sendJson(res, 500, { error: err.message });
+    return true;
+  }
+}
+
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`
 ╔═══════════════════════════════════════════╗
-║   Dorian OS — OmniFocus Bridge v1.1.0    ║
+║   Dorian OS — Task Bridge v1.2.0         ║
 ║   Listening on http://localhost:${PORT}      ║
 ╚═══════════════════════════════════════════╝
 
 Endpoints:
   GET  /health           — status check
-  GET  /tasks            — pull live tasks from OmniFocus
-  POST /sync             — push due date changes to OmniFocus
+  GET  /tasks            — pull open tasks (${TASK_SOURCE === "obsidian" ? "Obsidian: " + OBSIDIAN_VAULT : "OmniFocus"})
+  POST /sync             — push date changes back
   GET  /insights?start=  — generate AI insights from Claude conversations
 
 Ready. Waiting for requests...

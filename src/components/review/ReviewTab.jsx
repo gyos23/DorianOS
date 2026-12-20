@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { fmt } from "../../utils/formatters.js";
 import { PILLARS, getPillar } from "../../data/priorities.js";
+import { matchProjectNames } from "../../utils/projectMatcher.js";
 import { ofDueLabel } from "../../utils/dates.js";
 import { ScenarioSimulator } from "../cashflow/ScenarioSimulator.jsx";
 import { SubscriptionLeakRadar } from "../cashflow/SubscriptionLeakRadar.jsx";
@@ -194,11 +195,7 @@ export default function ReviewTab({
   // Helper to get linked tasks for a priority
   const getPriorityTasks = (p) => {
     if (!p.ofProject) return [];
-    const projName = p.ofProject.toLowerCase().trim();
-    return ofTasks.filter((t) => {
-      const tp = (t.project || "").toLowerCase().trim();
-      return tp === projName || tp.includes(projName) || projName.includes(tp);
-    });
+    return ofTasks.filter((t) => matchProjectNames(p.ofProject, t.project));
   };
 
   const handleArchiveAndReset = () => {

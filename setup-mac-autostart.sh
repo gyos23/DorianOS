@@ -59,9 +59,24 @@ if [ -z "$API_KEY" ]; then
   exit 1
 fi
 
-# Store the key in a file only your user account can read.
+# Obsidian vault to read tasks from (leave blank to keep using OmniFocus).
+DEFAULT_VAULT="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/MyVault"
+VAULT_PATH="${OBSIDIAN_VAULT:-}"
+if [ -z "$VAULT_PATH" ] && [ -d "$DEFAULT_VAULT" ]; then
+  VAULT_PATH="$DEFAULT_VAULT"
+fi
+if [ -n "$VAULT_PATH" ]; then
+  echo "✓ Reading tasks from Obsidian vault: $VAULT_PATH"
+else
+  echo "No Obsidian vault found — tasks will come from OmniFocus. Re-run with OBSIDIAN_VAULT=/path/to/vault to change that."
+fi
+
+# Store the key (and vault path) in a file only your user account can read.
 umask 077
 printf 'ANTHROPIC_API_KEY=%s\n' "$API_KEY" > "$SECRETS_FILE"
+if [ -n "$VAULT_PATH" ]; then
+  printf 'OBSIDIAN_VAULT=%s\n' "$VAULT_PATH" >> "$SECRETS_FILE"
+fi
 chmod 600 "$SECRETS_FILE"
 echo "✓ Saved key to $SECRETS_FILE (permissions locked to your user only)"
 

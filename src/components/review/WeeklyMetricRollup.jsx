@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { matchProjectNames } from "../../utils/projectMatcher.js";
 import { generateMetricInsights } from "../../utils/metricInsights.js";
 
 export function WeeklyMetricRollup({
@@ -23,8 +24,8 @@ export function WeeklyMetricRollup({
   const stalledCount = useMemo(() => {
     return priorities.filter((p) => {
       if (p.status !== "active") return false;
-      const target = (p.ofProject || "").toLowerCase().trim();
-      const proj = ofProjects.find((pr) => (pr.name || "").toLowerCase().trim() === target);
+      if (!p.ofProject) return false;
+      const proj = ofProjects.find((pr) => matchProjectNames(p.ofProject, pr.name));
       return proj?.isStale || proj?.stale;
     }).length;
   }, [priorities, ofProjects]);

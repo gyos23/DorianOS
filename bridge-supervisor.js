@@ -35,17 +35,16 @@ const PLIST_PATH = path.join(
   `${PLIST_LABEL}.plist`
 );
 
-// Load ANTHROPIC_API_KEY from the local secrets file if it isn't already
-// set in the environment. Simple KEY=value parsing — no dependency needed.
+// Load ANTHROPIC_API_KEY and OBSIDIAN_VAULT from the local secrets file when
+// they aren't already set in the environment. Simple KEY=value parsing — no dependency needed.
+const FILE_KEYS = ["ANTHROPIC_API_KEY", "OBSIDIAN_VAULT"];
 function loadSecretsFile() {
-  if (process.env.ANTHROPIC_API_KEY) return;
   try {
     const contents = fs.readFileSync(SECRETS_FILE, "utf8");
     for (const line of contents.split("\n")) {
-      const match = line.match(/^ANTHROPIC_API_KEY=(.*)$/);
-      if (match) {
-        process.env.ANTHROPIC_API_KEY = match[1].trim();
-        break;
+      const match = line.match(/^([A-Z_]+)=(.*)$/);
+      if (match && FILE_KEYS.includes(match[1]) && !process.env[match[1]]) {
+        process.env[match[1]] = match[2].trim();
       }
     }
   } catch {
