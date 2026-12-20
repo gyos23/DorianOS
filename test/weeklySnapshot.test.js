@@ -116,6 +116,27 @@ describe("buildWeeklySnapshot", () => {
     expect(past.done.map((x) => x.name)).toEqual(["Old win"]);
     expect(past.overdueCount).toBe(0);
   });
+
+  it("works out stalled projects as of a past week, not from today's status", () => {
+    const hist = [
+      task({ name: "Plan", path: "P.md", pillar: "finance", done: true, doneDate: "2026-11-01" }),
+      task({ name: "Next", path: "P.md", pillar: "finance", done: true, doneDate: "2026-12-10" }),
+      task({ name: "Later", path: "P.md", pillar: "finance" }),
+    ];
+    const proj = [{ id: "P.md", path: "P.md", name: "P", pillar: "finance", status: "active", isStale: false }];
+    const fin = (ws) => buildWeeklySnapshot({ tasks: hist, projects: proj, weekStart: ws, today }).pillars.find((p) => p.id === "finance");
+    expect(fin("2026-11-22").stalledProjects.map((p) => [p.name, p.daysSinceActivity])).toEqual([["P", 27]]);
+    expect(fin(weekStart).stalledProjects).toEqual([]);
+  });
+
+  it("judges past stalls by created dates too, and ignores someday items", () => {
+    const proj = [{ id: "Q.md", path: "Q.md", name: "Q", pillar: "finance", status: "active" }];
+    const fin = (hist) =>
+      buildWeeklySnapshot({ tasks: hist, projects: proj, weekStart: "2026-11-22", today }).pillars.find((p) => p.id === "finance");
+    const old = task({ name: "Old", path: "Q.md", pillar: "finance", createdDate: "2026-10-01" });
+    expect(fin([old]).stalledProjects.map((p) => p.name)).toEqual(["Q"]);
+    expect(fin([{ ...old, someday: true }]).stalledProjects).toEqual([]);
+  });
 });
 
 describe("habits and someday items", () => {
