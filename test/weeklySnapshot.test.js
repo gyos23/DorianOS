@@ -128,6 +128,15 @@ describe("buildWeeklySnapshot", () => {
     expect(fin("2026-11-22").stalledProjects.map((p) => [p.name, p.daysSinceActivity])).toEqual([["P", 27]]);
     expect(fin(weekStart).stalledProjects).toEqual([]);
   });
+
+  it("judges past stalls by created dates too, and ignores someday items", () => {
+    const proj = [{ id: "Q.md", path: "Q.md", name: "Q", pillar: "finance", status: "active" }];
+    const fin = (hist) =>
+      buildWeeklySnapshot({ tasks: hist, projects: proj, weekStart: "2026-11-22", today }).pillars.find((p) => p.id === "finance");
+    const old = task({ name: "Old", path: "Q.md", pillar: "finance", createdDate: "2026-10-01" });
+    expect(fin([old]).stalledProjects.map((p) => p.name)).toEqual(["Q"]);
+    expect(fin([{ ...old, someday: true }]).stalledProjects).toEqual([]);
+  });
 });
 
 describe("habits and someday items", () => {

@@ -154,11 +154,15 @@ function stalledAsOf(projects, tasks, asOf, isCurrent) {
   if (isCurrent) return active.filter((p) => p.isStale || p.stale);
   return active
     .map((p) => {
-      const mine = tasks.filter((t) => t.path === p.path && !t.isParent);
+      const mine = tasks.filter((t) => t.path === p.path && !t.isParent && !t.someday);
       if (!mine.some((t) => openAsOf(t, asOf))) return null;
-      const doneDates = mine.filter((t) => t.done && t.doneDate && t.doneDate <= asOf).map((t) => t.doneDate).sort();
-      if (!doneDates.length) return null; // no history to judge from
-      const daysSinceActivity = daysBetween(doneDates[doneDates.length - 1], asOf);
+      // Last sign of activity: a finished task, else the newest created date.
+      const activity = mine
+        .flatMap((t) => [t.done && t.doneDate, t.createdDate])
+        .filter((d) => d && d <= asOf)
+        .sort();
+      if (!activity.length) return null; // no history to judge from
+      const daysSinceActivity = daysBetween(activity[activity.length - 1], asOf);
       return daysSinceActivity >= PROJECT_STALE_DAYS ? { ...p, isStale: true, daysSinceActivity } : null;
     })
     .filter(Boolean);
