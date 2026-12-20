@@ -19,6 +19,7 @@ const crypto = require("crypto");
 
 const TASKS_DIR = "Tasks";
 const INBOX_NOTE = "Tasks/Inbox.md";
+const HABITS_NOTE = "Tasks/Daily Habits.md";
 const FLAG_TAG = "PA-Top";
 const SKIP_DIRS = new Set(["_scripts", "Templates", ".obsidian", ".trash"]);
 
@@ -392,8 +393,95 @@ function createTask(vaultDir, { name, dueDate, flagged, project }, matchProject 
   };
 }
 
+// ─── Task history (for the weekly snapshot) ──────────────────────────────────
+
+const PILLAR_TAGS = {
+  "P1-Fortitude": "fortitude",
+  "P2-Family": "family",
+  "P3-Finance": "finance",
+  "P4-Forward": "forward",
+  "P5-Freedom": "freedom",
+};
+const PILLAR_IDS = Object.values(PILLAR_TAGS);
+
+function pillarFromTags(tags) {
+  for (const tag of tags || []) if (PILLAR_TAGS[tag]) return PILLAR_TAGS[tag];
+  return null;
+}
+
+/** The pillar a note belongs to: a Backlog/<Pillar>.md file name, else its most used pillar tag. */
+function notePillar(relPath, tasks) {
+  const base = path.basename(relPath, ".md").toLowerCase();
+  if (relPath.includes("/Backlog/") && PILLAR_IDS.includes(base)) return base;
+  const counts = {};
+  for (const t of tasks) {
+    const p = pillarFromTags(t.tags);
+    if (p) counts[p] = (counts[p] || 0) + 1;
+  }
+  const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  return best ? best[0] : null;
+}
+
+/**
+ * Every task in one note, done and cancelled ones included, each with a pillar:
+ * its own #P tag, else its parent task's, else the note's.
+ */
+function noteHistory(content, relPath) {
+  const { project, tasks } = parseNote(content, relPath);
+  const fallback = notePillar(relPath, tasks);
+  const stack = []; // [{ indent, pillar }]
+  return {
+    project: { ...project, pillar: fallback },
+    tasks: tasks.map((t, i) => {
+      while (stack.length && stack[stack.length - 1].indent >= t.indent) stack.pop();
+      const inherited = stack.length ? stack[stack.length - 1].pillar : fallback;
+      const pillar = pillarFromTags(t.tags) || inherited;
+      stack.push({ indent: t.indent, pillar });
+      const next = tasks[i + 1];
+      return {
+        id: t.id,
+        name: t.name,
+        project: t.project,
+        path: t.path,
+        pillar: pillar || null,
+        done: t.done,
+        cancelled: t.cancelled,
+        doneDate: t.doneDate,
+        cancelledDate: t.cancelledDate,
+        dueDate: t.dueDate,
+        scheduledDate: t.scheduledDate,
+        createdDate: t.createdDate,
+        flagged: t.tags.includes(FLAG_TAG),
+        priority: t.priority,
+        recurring: !!t.recurrence,
+        isParent: !!(next && next.indent > t.indent),
+        // Habits are excluded from Due & Overdue, and Someday items aren't commitments yet.
+        habit: relPath === HABITS_NOTE,
+        someday: /someday/i.test(relPath),
+      };
+    }),
+  };
+}
+
+/** All tasks and projects in the vault's Tasks folder, with pillars, for /history. */
+function readTaskHistory(vaultDir, now = new Date()) {
+  const { projects } = readVault(vaultDir, now);
+  const byPath = new Map(projects.map((p) => [p.path, p]));
+  const tasks = [];
+  for (const rel of listNotes(vaultDir)) {
+    const content = fs.readFileSync(path.join(vaultDir, rel), "utf8");
+    const h = noteHistory(content, rel);
+    tasks.push(...h.tasks);
+    const p = byPath.get(rel);
+    if (p) p.pillar = h.project.pillar;
+  }
+  return { tasks, projects, generatedAt: now.toISOString() };
+}
+
 module.exports = {
   parseTaskLine,
+  noteHistory,
+  readTaskHistory,
   parseNote,
   applyChange,
   locateTask,

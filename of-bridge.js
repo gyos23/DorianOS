@@ -962,6 +962,12 @@ async function handleObsidianRoute(req, res) {
         sendJson(res, 200, { success: true, tasks });
         return true;
       }
+      case "GET /history": {
+        const history = vault.readTaskHistory(OBSIDIAN_VAULT);
+        log(`✓ Returned ${history.tasks.length} tasks of history from Obsidian`);
+        sendJson(res, 200, { success: true, ...history });
+        return true;
+      }
       case "GET /projects": {
         const { projects } = vault.readVault(OBSIDIAN_VAULT);
         sendJson(res, 200, { success: true, projects });

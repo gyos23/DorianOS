@@ -14,6 +14,7 @@ import { getExchangeRates, convertToUSD } from "./utils/currency.js";
 
 // Lazy load tabs to code-split Recharts and heavy views
 const TodayTab = lazy(() => import("./components/today/TodayTab.jsx"));
+const WeeklySnapshotTab = lazy(() => import("./components/snapshot/WeeklySnapshotTab.jsx"));
 const ReviewTab = lazy(() => import("./components/review/ReviewTab.jsx"));
 const PrioritiesTab = lazy(() => import("./components/priorities/PrioritiesTab.jsx"));
 const DebtPayoffTab = lazy(() => import("./components/payoff/DebtPayoffTab.jsx"));
@@ -490,6 +491,12 @@ export default function App() {
               onBatchSyncTasks={batchSyncTasks}
               t={t}
             />
+          </div>
+        )}
+
+        {visitedSections.has("week") && (
+          <div style={{ display: section === "week" ? "contents" : "none" }}>
+            <WeeklySnapshotTab bridgeStatus={bridgeStatus} priorities={priorities} pillars={pillars} t={t} />
           </div>
         )}
 
